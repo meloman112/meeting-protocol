@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+
+# Данные и результаты прогонов
+result*.txt
+protocol*.txt
+protocol*.pdf
+*_facts.json
+*.docx
+*.seamless.txt
+audio*

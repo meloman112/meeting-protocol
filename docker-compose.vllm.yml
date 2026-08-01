@@ -1,0 +1,40 @@
+# vLLM (OpenAI-совместимый сервер) на GPU0, отдельно от Seamless/Infinity (они на GPU1).
+#   docker compose -f docker-compose.vllm.yml up -d
+#   docker compose -f docker-compose.vllm.yml logs -f
+#   docker compose -f docker-compose.vllm.yml down
+#
+# В официальном образе CUDA уже внутри — НЕ нужен танец с CUDA_HOME/LD_LIBRARY_PATH,
+# как при запуске из venv. Привязка к карте — через device_ids: ['0'].
+services:
+  vllm:
+    image: vllm/vllm-openai:latest
+    container_name: vllm
+    ports:
+      - "8000:8000"
+    volumes:
+      # веса из общего HF-кэша, не качаются заново
+      - ${HOME}/.cache/huggingface:/root/.cache/huggingface
+    environment:
+      - HF_HOME=/root/.cache/huggingface
+      - VLLM_USE_FLASHINFER_SAMPLER=0          # иначе flashinfer JIT
+      - PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+    # entrypoint образа = api_server; ниже только аргументы.
+    # Рабочая модель пайплайна — Qwen2.5-7B-AWQ (отлажена в src/, влезает на целую 8GB карту).
+    # Для более лёгкого варианта: gaunernst/gemma-3-4b-it-int4-awq + --max-model-len 8192.
+    command: >
+      --model Qwen/Qwen2.5-7B-Instruct-AWQ
+      --quantization awq_marlin
+      --gpu-memory-utilization 0.90
+      --max-model-len 16384
+      --max-num-seqs 1
+      --enforce-eager
+      --served-model-name qwen2.5-7b
+      --port 8000
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ['0']      # ← жёстко на GPU0
+              capabilities: [gpu]
+    restart: unless-stopped

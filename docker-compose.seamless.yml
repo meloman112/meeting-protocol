@@ -1,0 +1,25 @@
+# Seamless STT/TTS сервис через docker compose.
+#   docker compose up -d           # поднять (соберёт образ при первом запуске)
+#   docker compose logs -f         # логи
+#   docker compose restart         # перечитать server.py после правок
+#   docker compose down            # остановить и удалить
+services:
+  seamless:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: seamless-svc
+    container_name: seamless
+    ports:
+      - "8800:8800"
+    volumes:
+      # кэш модели с хоста — веса не запекаются в образ и не качаются заново
+      - ${HOME}/.cache/huggingface:/root/.cache/huggingface
+      # код монтируем — правки server.py применяются рестартом, без rebuild
+      - ./server.py:/app/server.py:ro
+    # Пин на GPU1 (вместе с Infinity); GPU0 свободен под LLM.
+    # Через runtime+UUID, а НЕ deploy.device_ids (он тут не ограничивал — контейнер видел обе карты).
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=GPU-9e0db2b9-199a-6f1f-cd38-f9b252aeca17
+    restart: unless-stopped

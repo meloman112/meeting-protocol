@@ -1,0 +1,39 @@
+# Infinity: bge-m3 (эмбеддинги) + bge-reranker-v2-m3 (реранк) в ОДНОМ процессе на GPU.
+# Тот же движок, что и текущий реранкер на localhost:7997 — drop-in для приложения.
+#
+#   docker compose -f docker-compose.infinity.yml up -d      # поднять
+#   docker compose -f docker-compose.infinity.yml logs -f    # логи (первый старт качает модели)
+#   docker compose -f docker-compose.infinity.yml down       # остановить
+#
+# Один порт 7997 отдаёт ОБЕ модели (OpenAI-совместимо):
+#   POST /embeddings  {"model":"BAAI/bge-m3","input":["..."]}
+#   POST /rerank      {"model":"BAAI/bge-reranker-v2-m3","query":"...","documents":["..."]}
+#   GET  /health   GET /models
+services:
+  infinity:
+    image: michaelf34/infinity:latest
+    container_name: infinity
+    ports:
+      - "7997:7997"
+    volumes:
+      # веса берутся из кэша HF на хосте, не запекаются в образ и не качаются заново
+      - ${HOME}/.cache/huggingface:/root/.cache/huggingface
+    # Пин на GPU1 (вместе с Seamless); GPU0 свободен под LLM. UUID устойчив к переиндексации.
+    runtime: nvidia
+    environment:
+      - HF_HOME=/root/.cache/huggingface
+      - PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+      - NVIDIA_VISIBLE_DEVICES=GPU-9e0db2b9-199a-6f1f-cd38-f9b252aeca17
+    # entrypoint образа = infinity_emb; ниже только аргументы.
+    # --model-id указываем дважды: оба грузятся в один процесс/один порт.
+    # fp16 (грузится напрямую, без fp32-пика как у int8) + крошечный batch.
+    # Рассчитано на GPU с 8 GB: Seamless занимает ~5 GB, обе модели ниже влезают впритык.
+    command: >
+      v2
+      --model-id BAAI/bge-m3
+      --model-id BAAI/bge-reranker-v2-m3
+      --port 7997
+      --batch-size 2
+      --device cuda
+      --dtype float16
+    restart: unless-stopped

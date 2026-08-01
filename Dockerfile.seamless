@@ -1,0 +1,23 @@
+# Seamless STT/TTS сервис в контейнере с доступом к GPU.
+# Сборка:  docker build -f Dockerfile.seamless -t seamless-svc .
+# Запуск:  docker run -d --gpus all -p 8800:8800 \
+#            -v $HOME/.cache/huggingface:/root/.cache/huggingface \
+#            --name seamless seamless-svc
+# Модель НЕ внутри образа — берётся из подмонтированного кэша HF (или скачается при первом старте).
+FROM pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime
+
+# ffmpeg нужен серверу для декода входного аудио
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
+
+# версии под API, на котором отлажен server.py (transformers 5.x: audio=, SeamlessM4Tv2Model)
+RUN pip install --no-cache-dir \
+    "transformers==5.12.1" sentencepiece tiktoken protobuf blobfile \
+    fastapi "uvicorn[standard]" python-multipart pydantic
+
+WORKDIR /app
+COPY server.py /app/server.py
+
+EXPOSE 8800
+CMD ["python", "server.py", "--host", "0.0.0.0", "--port", "8800"]
